@@ -13,8 +13,12 @@ const config = {
   organizationName: 'Rayos-Org',
   projectName: 'docs',
 
-  onBrokenLinks: 'warn',
-  onBrokenMarkdownLinks: 'warn',
+  onBrokenLinks: 'throw',
+  markdown: {
+    hooks: {
+      onBrokenMarkdownLinks: 'throw',
+    },
+  },
 
   i18n: {
     defaultLocale: 'en',
@@ -60,6 +64,11 @@ const config = {
             sidebarId: 'tutorialSidebar',
             position: 'left',
             label: 'Documentation',
+          },
+          {
+            href: 'https://rayos-web.vercel.app/',
+            label: 'Web Dashboard',
+            position: 'right',
           },
           {
             href: 'https://github.com/Rayos-Org',
