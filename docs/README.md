@@ -10,9 +10,9 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Docusaurus-3.0-3ECC5F?style=for-the-badge&logo=docusaurus&logoColor=white" alt="Docusaurus"/>
+  <img src="https://img.shields.io/badge/Docusaurus-3.10-3ECC5F?style=for-the-badge&logo=docusaurus&logoColor=white" alt="Docusaurus"/>
   <img src="https://img.shields.io/badge/React-18-61DAFB?style=for-the-badge&logo=react&logoColor=black" alt="React"/>
-  <img src="https://img.shields.io/badge/License-Apache_2.0-blue?style=for-the-badge" alt="Apache 2.0"/>
+  <a href="../LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-blue?style=for-the-badge" alt="Apache 2.0"/></a>
 </p>
 
 ---
@@ -51,8 +51,8 @@ Our documentation is structured to read like a book, taking you from high-level 
 Want to preview the documentation site locally or contribute changes?
 
 ### Prerequisites
-- Node.js version 18 or above
-- `npm` or `yarn`
+- Node.js version 22 or above
+- `npm` (`npm ci` supported via `package-lock.json`)
 
 ### Installation
 
@@ -74,7 +74,7 @@ This command starts a local development server and opens up a browser window. Mo
 ```bash
 npm run build
 ```
-This command generates static content into the `build` directory and can be served using any static hosting service.
+This command runs with strict link checking (`onBrokenLinks: 'throw'`) and generates static content into the `build` directory (also enforced automatically in `.github/workflows/ci.yml`).
 
 ---
 
