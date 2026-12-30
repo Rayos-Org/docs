@@ -30,5 +30,8 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Security Audit (npm audit)
+        run: npm audit --audit-level=critical
+
       - name: Build Docusaurus site
         run: npm run build
