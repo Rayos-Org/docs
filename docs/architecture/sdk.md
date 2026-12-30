@@ -25,7 +25,12 @@ Without the SDK, a developer would need to:
 
 With the SDK, it's just:
 ```typescript
-const receipt = await walletSdk.signAndSubmit(xdr, opts);
+const receipt = await walletSdk.transfer({
+  walletAddress,
+  to,
+  amount: 10_000_000n,
+  credentialId,
+});
 ```
 
 ---
@@ -79,7 +84,7 @@ sequenceDiagram
     SDK-->>APP: {address, credentialId}
 ```
 
-### Sign & Submit
+### Transfer & Generic Passkey Invocations
 
 ```mermaid
 sequenceDiagram
@@ -88,32 +93,30 @@ sequenceDiagram
     participant WA as WebAuthn
     participant RELAY as relay-backend
 
-    APP->>SDK: signAndSubmit(xdr, opts)
-    SDK->>WA: signTransaction() — biometric prompt
+    APP->>SDK: transfer(params) or invokeWithPasskey(params)
+    SDK->>WA: getAssertion() — biometric prompt
     WA-->>SDK: signedXdr
     SDK->>RELAY: submitTransaction(signedXdr)
-    RELAY-->>SDK: SubmitResponse
-    SDK-->>APP: SubmitResponse
+    RELAY-->>SDK: SubmitTransactionResponse
+    SDK-->>APP: SubmitTransactionResponse
 ```
 
 ---
 
 ## The PasskeyProvider Interface
 
-This is the SDK's secret superpower for cross-platform compatibility.
+This is the SDK's seam for cross-platform compatibility.
 
 The SDK defines:
 ```typescript
 interface PasskeyProvider {
   createCredential(options: PasskeyRegistrationOptions): Promise<PasskeyCredential>;
-  signTransaction(xdr: string, options: PasskeySignOptions): Promise<PasskeyAssertion>;
+  getAssertion(options: PasskeyAssertionOptions): Promise<PasskeyAssertion>;
 }
 ```
 
 - **Web browsers** use `@simplewebauthn/browser` — the default, works out of the box
-- **Mobile apps** inject `native/passkey-adapter.ts` — uses `react-native-passkeys` for native biometrics
-
-Everything above this interface is **100% platform-agnostic**. The same hooks, screens, and business logic work on both web and mobile.
+- **Mobile apps** inject `native/passkey-adapter.ts` — uses `react-native-passkeys` for native biometrics (`mobile-app` upgrade to v0.3.0 is queued separately)
 
 ---
 
@@ -132,14 +135,7 @@ bash scripts/regenerate-bindings.sh
 
 ## Session Keys
 
-Session keys reduce how often users are asked for their fingerprint. Here's the idea:
-
-1. User signs once with their passkey to create a session key
-2. The session key is stored locally (and registered on-chain via the policy contract)
-3. For the next N hours, routine transactions use the session key — no biometric prompt needed
-4. Session expires, or user revokes it manually
-
-The SDK's `SessionManager` handles local caching. The policy contract handles on-chain enforcement. Losing the local cache is inconvenient (you'll be prompted sooner), but never a security risk.
+On-chain `PolicyContract` supports per-wallet scoped `SessionKey` entries (`add_session_key` / `revoke_session_key`), while client apps currently use relay-backed session metadata records (`/api/sessions`). Typed passkey-signed on-chain session-key helpers in `WalletSdk` are planned for a future SDK release.
 
 ---
 
@@ -159,10 +155,10 @@ Error
 All errors carry a typed `code` string so you can handle them predictably:
 ```typescript
 try {
-  await walletSdk.signAndSubmit(xdr, opts);
+  await walletSdk.transfer(params);
 } catch (err) {
   if (err instanceof PolicyError && err.code === 'SPEND_LIMIT_EXCEEDED') {
-    showToast('You have hit your spending limit for today.');
+    showToast('You have hit your spending limit for this window.');
   }
 }
 ```
@@ -172,4 +168,4 @@ try {
 ## Further Reading
 
 - [`wallet-sdk` repository](https://github.com/Rayos-Org/wallet-sdk)
-- [Integrating the SDK guide](../guides/integrating-the-sdk)
+- [Integrating the SDK guide](../guides/integrating-the-sdk.md)

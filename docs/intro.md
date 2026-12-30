@@ -80,7 +80,7 @@ graph TD
 | [`wallet-sdk`](https://github.com/Rayos-Org/wallet-sdk) | TypeScript library | The toolkit apps use to talk to the vault |
 | [`relay-backend`](https://github.com/Rayos-Org/relay-backend) | NestJS backend API | The helpful middleman who pays gas fees |
 | [`web-dashboard`](https://github.com/Rayos-Org/web-dashboard) | Next.js web app | The website where you manage your wallet |
-| [`mobile-app`](https://github.com/Rayos-Org/mobile-app) | React Native / Expo app | The phone app (iOS and Android) |
+| [`mobile-app`](https://github.com/Rayos-Org/mobile-app) | React Native / Expo app *(Experimental / Alpha — Frozen pending SDK v0.3.0 parity)* | The phone app (iOS and Android) |
 | [`demo-app`](https://github.com/Rayos-Org/demo-app) | Demo checkout experience | The live proof-of-concept with real transactions |
 | [`infra`](https://github.com/Rayos-Org/infra) | CI/CD and deployment config | The behind-the-scenes plumbing |
 | [`docs`](https://github.com/Rayos-Org/docs) | This site | What you are reading right now |
@@ -116,9 +116,10 @@ Everything — from the Rust contracts to the React components — is open sourc
 
 ## Ready to Dive In?
 
-- **[Quickstart](./guides/quickstart)** — Get the full stack running in under 10 minutes
-- **[Architecture Overview](./architecture/overview)** — Understand how everything fits together
-- **[Integrating the SDK](./guides/integrating-the-sdk)** — Embed Rayos in your own app
+- **[Quickstart](./guides/quickstart.md)** — Get the full stack running in under 10 minutes
+- **[Architecture Overview](./architecture/overview.md)** — Understand how everything fits together
+- **[Integrating the SDK](./guides/integrating-the-sdk.md)** — Embed Rayos in your own app
+- **[Live Web Dashboard](https://rayos-web.vercel.app/)** — Try the passkey smart wallet on Stellar Testnet
 
 ---
 

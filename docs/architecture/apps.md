@@ -15,9 +15,10 @@ Rayos ships three user-facing applications. All of them are powered by `@rayos/w
 ## Web Dashboard
 
 **Repository:** [`web-dashboard`](https://github.com/Rayos-Org/web-dashboard)  
+**Live Deployment:** [`https://rayos-web.vercel.app/`](https://rayos-web.vercel.app/)  
 **Tech:** Next.js 16 · React 19 · shadcn/ui · Tailwind CSS v4 · TanStack Query
 
-The primary user interface for Rayos. A full-featured wallet management app:
+The primary user interface and unified `/admin` telemetry console for Rayos:
 
 ```mermaid
 graph TD
@@ -26,8 +27,9 @@ graph TD
         CREATE["Create Wallet\n(3-step passkey flow)"]
         LOGIN["Login\n(passkey assertion)"]
         WALLET["Wallet Tab\nBalance · Send · History"]
-        POLICIES["Policies Tab\nSpend Limits · Sessions · Allow-list"]
-        GUARDIANS["Guardians Tab\nAdd Guardians · Recovery Status"]
+        POLICIES["Policies Tab\nSpend Limits · Allow-List · Relay Sessions"]
+        GUARDIANS["Guardians Tab\nGuardians · Threshold · Timelock · Recovery"]
+        ADMIN["Admin Console (/admin)\nPassword + Signed Cookie Telemetry"]
     end
 
     LAND --> CREATE
@@ -59,7 +61,9 @@ After WebAuthn assertion succeeds:
 
 ---
 
-## Mobile App
+## Mobile App (Experimental / Alpha — Frozen)
+
+> **Release Status:** `mobile-app` is intentionally **frozen as Experimental / Alpha** while `wallet-contracts` v2.1, `wallet-sdk` v0.3.0, `web-dashboard`, and `demo-app` stabilize on Stellar Testnet. Upgrading `mobile-app` to `@rayos/wallet-sdk@0.3.0` parity is scheduled as a dedicated follow-up milestone.
 
 **Repository:** [`mobile-app`](https://github.com/Rayos-Org/mobile-app)  
 **Tech:** React Native 0.86 · Expo SDK 57 · expo-router · react-native-passkeys
@@ -131,7 +135,7 @@ Guardian recovery emails contain links like `rayos://recovery/<proposalId>`. Whe
 **Repository:** [`demo-app`](https://github.com/Rayos-Org/demo-app)  
 **Tech:** Next.js 16 · Tailwind CSS v4 · Framer Motion · Playwright E2E
 
-A polished, single-vertical showcase application built entirely on `@rayos/wallet-sdk`. It demonstrates a **gasless, passkey-signed merchant checkout** on Stellar Testnet.
+A polished showcase application built on `@rayos/wallet-sdk@0.3.0`. It demonstrates a **gasless, passkey-signed merchant checkout** on Stellar Testnet, including **1-click testnet passkey wallet creation and funding** directly on the checkout screen so first-time visitors and SCF reviewers can complete end-to-end payments in one session.
 
 > This is what gets shown in grant application videos, live demos, and SCF reviewer calls.
 

@@ -83,18 +83,21 @@ POST   /api/sessions         — Create a new session key (requires passkey sig)
 DELETE /api/sessions/:id     — Revoke a session key
 ```
 
-### Recovery Module
+### Policy & Recovery Modules
 
-Orchestrates the guardian recovery flow:
+Exposes on-chain policy reads and orchestrates multi-guardian recovery flows:
 
 ```
-POST /api/recovery/propose              — Submit a recovery proposal
-POST /api/recovery/approve              — Guardian approves a proposal
-GET  /api/recovery/:proposalId          — Get proposal status
-GET  /api/recovery/:proposalId/status   — Poll for completion
+GET  /api/health                        — Service health (DB, Redis, sponsor account)
+GET  /api/policy/:wallet                — Read on-chain limits, guardians, threshold & timelock
+POST /api/recovery/propose              — Submit a recovery proposal (checks on-chain guardians)
+POST /api/recovery/approve              — Guardian approves a proposal (checks on-chain membership)
+POST /api/recovery/execute              — Submit execute_recovery after threshold & timelock
+GET  /api/recovery/status?walletAddress= — Latest proposal status for a wallet
+GET  /api/recovery/:proposalId/status   — Poll proposal completion by ID
 ```
 
-When approval threshold is met and timelock expires, the relay calls `execute_recovery` on the Policy contract. The contract validates everything on-chain independently.
+When approval threshold is met and timelock expires, the relay (or any caller) executes `execute_recovery` on `PolicyContract`. The smart contract validates everything on-chain independently.
 
 ### Indexer Module
 
@@ -174,4 +177,4 @@ pnpm start:dev
 ## Further Reading
 
 - [`relay-backend` repository](https://github.com/Rayos-Org/relay-backend)
-- [Security & Trust Model](../security/threat-model)
+- [Security & Trust Model](../security/threat-model.md)

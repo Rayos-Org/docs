@@ -6,78 +6,73 @@ sidebar_label: "🗺️ Roadmap"
 
 # Roadmap
 
-> Where Rayos is going — and how we plan to get there.
-
-Rayos is currently in active development on **Stellar Testnet**. This page outlines what's built, what's being built, and what's planned for the future.
+> Honest implementation status across all Rayos repositories on **Stellar Testnet**.
 
 ---
 
-## Current Status (v0.x — Testnet)
+## Live Stellar Testnet Deployment (v2.1)
 
-These features are **fully built and working** on Stellar Testnet today:
-
-| Feature | Status | Repo |
+| Artifact | Stellar Testnet Address / Hash | Explorer |
 |---|---|---|
-| Passkey wallet creation (WebAuthn registration) | ✅ Done | `wallet-contracts`, `wallet-sdk` |
-| Passkey-signed transactions | ✅ Done | `wallet-contracts`, `wallet-sdk` |
-| Fee sponsorship via relay | ✅ Done | `relay-backend` |
-| Session keys (reduce passkey prompts) | ✅ Done | `wallet-contracts`, `wallet-sdk` |
-| Spend limits (rolling cap per token) | ✅ Done | `wallet-contracts` |
-| Guardian-based recovery (N-of-M) | ✅ Done | `wallet-contracts`, `relay-backend` |
-| Web dashboard (wallet + policies + guardians) | ✅ Done | `web-dashboard` |
-| Mobile app (iOS + Android, biometric native) | ✅ Done | `mobile-app` |
-| Demo checkout app (gasless merchant payments) | ✅ Done | `demo-app` |
-| CI/CD pipelines for all repos | ✅ Done | `infra` |
-| Public documentation site | 🚧 In Progress | `docs` |
+| **FactoryContract** | `CCO7K4BCHDU2U2VBTHA3WWICUAWWO76SNJMFSVFT2GDRWOZ2RRIMATH7` | [View Contract](https://stellar.expert/explorer/testnet/contract/CCO7K4BCHDU2U2VBTHA3WWICUAWWO76SNJMFSVFT2GDRWOZ2RRIMATH7) |
+| **PolicyContract** | `CBF5XN5B6TZ4ZKWGOAZZMA3SZDE3BAY6Z35VZCMYG75XZ7DZ4XK36JYA` | [View Contract](https://stellar.expert/explorer/testnet/contract/CBF5XN5B6TZ4ZKWGOAZZMA3SZDE3BAY6Z35VZCMYG75XZ7DZ4XK36JYA) |
+| **Wallet WASM Hash** | `025cbeb61a58a412866c2b526f298c7a77bcac2a80347878badc3aa14aed7d93` | [Upload Tx](https://stellar.expert/explorer/testnet/tx/e14566d475abcfb1c751d2a58023ded79d2099a1f2ecf5729dd19d32c3ffa702) |
+| **Web Dashboard** | `https://rayos-web.vercel.app/` | Live App |
 
 ---
 
-## Near-Term (v1.0 — Mainnet Ready)
+## Current Status (Testnet v2.1)
 
-These are the remaining pieces before Rayos can safely run on Stellar Mainnet:
+| Capability | Status | Repo(s) | Notes |
+|---|---|---|---|
+| Passkey wallet creation & deployment | ✅ Done | `wallet-contracts`, `wallet-sdk`, `relay-backend`, `web-dashboard` | `FactoryContract` atomically binds `PolicyContract` during `wallet.init` |
+| Passkey-signed Soroban transfers (`__check_auth`) | ✅ Done | `wallet-contracts`, `wallet-sdk`, `relay-backend` | Real P-256 `secp256r1_verify` + UP/type assertion checks |
+| On-chain spend limits | ✅ Done | `wallet-contracts`, `wallet-sdk`, `web-dashboard` | Enforced inside `__check_auth` via `PolicyContract::check_spend` |
+| On-chain contract allow-list | ✅ Done | `wallet-contracts`, `wallet-sdk`, `web-dashboard` | Enforced inside `__check_auth` via `PolicyContract::check_allow_list` |
+| Guardian management, threshold & timelock | ✅ Done | `wallet-contracts`, `wallet-sdk`, `web-dashboard` | Per-wallet isolated guardian registry, threshold, and timelock settings |
+| Recovery lifecycle (`propose` / `approve` / `execute` / `cancel`) | ✅ Done | `wallet-contracts`, `wallet-sdk`, `relay-backend`, `web-dashboard` | Backed by on-chain `PolicyContract` queries & BullMQ timelock orchestration |
+| Gasless fee sponsorship & `/api/health` | ✅ Done | `relay-backend` | Live fee-bump sponsorship + password-protected `/admin` telemetry API |
+| Merchant checkout demo + 1-click onboarding | ✅ Done | `demo-app` | Single-page testnet wallet provisioning + CDP Playwright E2E coverage |
+| Developer docs & broken-link CI gate | ✅ Done | `docs` | Docusaurus strict build (`onBrokenLinks: 'throw'`) |
+| Session keys | 🚧 Partial | `wallet-contracts`, `relay-backend`, `web-dashboard` | Per-wallet session keys exist on-chain; UI currently records relay metadata (`Relay Records`) |
+| Mobile app (iOS & Android) | 🧊 Frozen (Experimental / Alpha) | `mobile-app` | Deliberately frozen during Phases 1–3 testnet stabilization; SDK v0.3.0 parity is queued for a dedicated follow-up release |
 
-### 🔒 Security
-- Independent security audit of `wallet-contracts` (all three contracts)
-- Threat model review and responsible disclosure process
-- CAP-0071 native auth delegation integration (Protocol 27+)
+---
 
-### ⚡ Protocol Upgrades
-- **CAP-0071 / CAP-0072 migration** — Stellar's upcoming native auth delegation will allow the policy contract to be called directly inside `__check_auth`, removing the current two-step check and reducing gas cost significantly.
-- This is the "v2 wallet" referenced throughout the codebase.
+## Mobile App Decision Gate
+
+`mobile-app` currently targets pre-`0.3.0` SDK/contract interfaces and is explicitly marked **Experimental / Alpha (Frozen)** for the current testnet release milestone. Rather than diluting end-to-end verification across core web, SDK, relay, and Soroban contracts, `mobile-app` will be upgraded to `@rayos/wallet-sdk@0.3.0` and v2.1 contract parity in a dedicated post-release milestone.
+
+---
+
+## Near-Term (v1.0 — Mainnet Readiness)
+
+Before deploying Rayos to Stellar Mainnet:
+
+### 🔒 Security & Audits
+- Independent security audit of `wallet-contracts` (`wallet`, `policy`, `factory`)
+- Bug bounty / responsible disclosure dry run via `SECURITY.md`
+- Relay sponsor key management & automated rotation procedures
+
+### 📱 Client & SDK Parity
+- Bring `mobile-app` up to `@rayos/wallet-sdk@0.3.0` and v2.1 `PolicyContract` parity
+- Expose typed passkey-signed session-key helpers in `@rayos/wallet-sdk`
+- Publish `@rayos/wallet-sdk@0.3.0`+ to npm from CI release workflow
 
 ### 🌐 Infrastructure
-- Mainnet contract deployment (post-audit)
-- Production relay deployment with key rotation
-- Vercel + Render production environments live
+- Mainnet contract deployment gated by audited release tags
+- Production relay and PostgreSQL/Redis HA deployment
 
 ---
 
-## Future (v2.x and Beyond)
+## How Enforcement Evolved
 
-| Idea | Description |
-|---|---|
-| **Multi-device passkeys** | Register multiple devices (phone + laptop) to the same wallet, each with its own credential |
-| **Hardware key support** | YubiKey and FIDO2 keys as signers — ideal for power users and teams |
-| **Team wallets** | Shared policy contract across multiple wallets — e.g., a company treasury |
-| **Third-party policy modules** | Let developers write their own Policy contract and attach it to any Rayos wallet |
-| **Cross-chain relaying** | Potentially extend the relay pattern to other Soroban-compatible chains |
+Earlier prototypes checked policies off-chain or in separate preflight steps. In **v2.1**, `FactoryContract` atomically binds `PolicyContract` to every deployed `WalletContract`, and `WalletContract::__check_auth` directly enforces `PolicyContract::check_allow_list` and `PolicyContract::check_spend` on Soroban during transaction authorization—so even raw transactions bypassing the UI cannot exceed spend limits or invoke non-allow-listed contracts.
 
 ---
 
-## CAP-0071 / CAP-0072 — What Are These?
+## Contributing
 
-These are official Stellar protocol improvement proposals. In simple terms:
-
-> **Today:** The policy contract (spend limits, recovery rules) is checked *before* a transaction is built. It's a two-step process.
->
-> **After CAP-0071:** The policy can be enforced *inside* the transaction's authentication itself — one step, cheaper gas, stronger guarantees.
-
-This is a big upgrade. The current architecture is deliberately conservative to avoid complexity until the protocol support lands.
-
----
-
-## How to Contribute to the Roadmap
-
-- Open a [GitHub Discussion](https://github.com/Rayos-Org/docs/discussions) to propose ideas
-- Comment on existing issues in any repo
-- Submit a PR — the best way to accelerate any feature is to build it!
+- Browse repositories under [Rayos-Org](https://github.com/Rayos-Org)
+- Look for `good first issue` labels
+- Follow the [Quickstart](./guides/quickstart.md) guide to run any component locally

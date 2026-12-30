@@ -6,9 +6,7 @@ sidebar_label: "🔧 Integrating the SDK"
 
 # Integrating the SDK
 
-> Add passkey-powered Stellar wallets to your own app in a few steps.
-
-The `@rayos/wallet-sdk` is designed to be embedded in any web or mobile application. This guide walks through the integration from scratch.
+> Embed passkey-powered Soroban smart wallets into your app with `@rayos/wallet-sdk`.
 
 ---
 
@@ -24,21 +22,24 @@ pnpm add @rayos/wallet-sdk
 
 ## Initialize the SDK
 
-Create a singleton instance — ideally in a `lib/sdk-client.ts` file:
+Create a singleton instance in `lib/sdk-client.ts`:
 
 ```typescript
 import { WalletSdk } from '@rayos/wallet-sdk';
 
 export const walletSdk = new WalletSdk({
-  network: {
-    passphrase: process.env.NEXT_PUBLIC_STELLAR_NETWORK_PASSPHRASE!,
-    rpcUrl: process.env.NEXT_PUBLIC_STELLAR_RPC_URL!,
-  },
-  relayUrl: process.env.NEXT_PUBLIC_RELAY_URL!,
-  contractIds: {
-    factory: process.env.NEXT_PUBLIC_FACTORY_CONTRACT_ID!,
-    policy:  process.env.NEXT_PUBLIC_POLICY_CONTRACT_ID!,
-  },
+  networkPassphrase:
+    process.env.NEXT_PUBLIC_STELLAR_NETWORK_PASSPHRASE ?? 'Test SDF Network ; September 2015',
+  rpcUrl:
+    process.env.NEXT_PUBLIC_SOROBAN_RPC_URL ?? 'https://soroban-testnet.stellar.org',
+  relayUrl: process.env.NEXT_PUBLIC_RELAY_URL!, // e.g. '/api' or 'https://.../api'
+  factoryContractId:
+    process.env.NEXT_PUBLIC_FACTORY_CONTRACT_ID ??
+    'CCO7K4BCHDU2U2VBTHA3WWICUAWWO76SNJMFSVFT2GDRWOZ2RRIMATH7',
+  policyContractId:
+    process.env.NEXT_PUBLIC_POLICY_CONTRACT_ID ??
+    'CBF5XN5B6TZ4ZKWGOAZZMA3SZDE3BAY6Z35VZCMYG75XZ7DZ4XK36JYA',
+  rpId: typeof window !== 'undefined' ? window.location.hostname : undefined,
 });
 ```
 
@@ -46,135 +47,153 @@ export const walletSdk = new WalletSdk({
 
 ## Create a Wallet
 
-```typescript
-const { address, credentialId } = await walletSdk.createWallet({
-  displayName: 'Alice',    // shown in biometric prompt
-  salt: crypto.getRandomValues(new Uint8Array(32)),
-});
+Passkey creation has two clear phases (`createWallet` combines both):
 
-// Store address + credentialId in your session / database
-console.log('New wallet:', address);
+```typescript
+// 1. Fetch WebAuthn registration options from relay POST /api/webauthn/register/options
+const credential = await walletSdk.registerPasskey(registrationOptions);
+
+// 2. Verify attestation via POST /api/webauthn/register/verify, then deploy via relay
+const salt = crypto.getRandomValues(new Uint8Array(32));
+const { address, txHash } = await walletSdk.deployWallet(credential, salt);
+
+console.log('Deployed wallet contract:', address, txHash);
 ```
 
-This triggers a **biometric prompt** (Face ID / Touch ID / FIDO2 key). The passkey is created and stored in the user's secure enclave — you never see any private key material.
+Your browser prompts for biometrics (Face ID, Touch ID, Windows Hello, or security key). The private key stays inside the device hardware enclave.
 
 ---
 
 ## Sign In (Returning User)
 
 ```typescript
-const { address, credentialId } = await walletSdk.signIn({
-  credentialId: storedCredentialId,  // from your session store
+// Request challenge from POST /api/webauthn/assert/options
+const assertion = await walletSdk.getAssertion({
+  challenge: options.challenge,
+  rpId: window.location.hostname,
 });
+
+// Verify assertion with POST /api/webauthn/assert/verify and resolve wallet via GET /api/wallets/:credentialId
 ```
 
 ---
 
-## Send a Transaction
+## Read On-Chain State & Fund on Testnet
 
 ```typescript
-// Build your XDR transaction first (using Stellar SDK or your relay)
-const xdr = await buildTransferXdr({ to: recipientAddress, amount: '10', token: 'XLM' });
+// Native balance (bigint stroops) + signers + existence flag
+const state = await walletSdk.getWalletState(walletAddress);
+const balance = await walletSdk.getBalance(walletAddress);
 
-// Sign and submit — triggers biometric prompt
-const result = await walletSdk.signAndSubmit(xdr, {
-  credentialId: storedCredentialId,
-});
-
-console.log('Transaction hash:', result.hash);
+// Testnet faucet via relay
+const faucet = await walletSdk.requestFaucet(walletAddress);
 ```
 
 ---
 
-## Check Balance
+## Send a Passkey-Signed Transfer
+
+`transfer` builds the Soroban SAC transfer invocation, simulates auth entries, triggers the device passkey prompt, and submits the signed transaction to the relay for fee sponsorship:
 
 ```typescript
-const balance = await walletSdk.getBalance({
-  address: walletAddress,
-  token: 'XLM',
-});
-```
-
----
-
-## Session Keys (Optional)
-
-For apps where users perform frequent low-risk actions, session keys reduce passkey prompts:
-
-```typescript
-// Create a session key (one biometric prompt)
-const session = await walletSdk.createSessionKey({
+const receipt = await walletSdk.transfer({
+  walletAddress,
+  to: recipientAddress,
+  amount: 10_000_000n, // 1 XLM in stroops (bigint)
   credentialId,
-  scopes: ['transfer'],
-  expiresIn: 3600,  // 1 hour
 });
 
-// Use session key for subsequent transactions — no prompt!
-const result = await walletSdk.signAndSubmit(xdr, {
-  sessionKey: session.key,
-});
+console.log('Transaction hash:', receipt.txHash, receipt.status);
 ```
 
 ---
 
-## Mobile Integration
+## Spend Limits, Allow-Lists, and Guardians
 
-For React Native apps, inject the native passkey adapter:
+All policy mutations are signed by the wallet's own passkey via `invokeWithPasskey` and enforced on-chain by `PolicyContract`:
 
 ```typescript
-import { createCredential, signTransaction } from './native/passkey-adapter';
+// Set a rolling 100 XLM limit over 24 hours (86400s)
+await walletSdk.setSpendLimit({
+  walletAddress,
+  tokenAddress: 'CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC', // Native XLM SAC
+  amount: 1_000_000_000n,
+  windowSecs: 86_400n,
+  credentialId,
+});
 
-export const walletSdk = new WalletSdk({
-  ...config,
-  passkeyProvider: { createCredential, signTransaction },  // native impl
-  storage: secureStorageAdapter,                           // expo-secure-store
+// Read limit & guardians directly from Soroban RPC
+const limit = await walletSdk.getSpendLimit(walletAddress, tokenAddress);
+const guardians = await walletSdk.getGuardians(walletAddress);
+
+// Add a guardian and configure 1-of-1 recovery threshold
+await walletSdk.addGuardian({
+  walletAddress,
+  guardianAddress,
+  credentialId,
+});
+await walletSdk.setRecoveryThreshold({
+  walletAddress,
+  threshold: 1,
+  credentialId,
 });
 ```
-
-See the [`mobile-app`](https://github.com/Rayos-Org/mobile-app) repository for a complete reference implementation.
-
----
-
-## Environment Variables
-
-| Variable | Description |
-|---|---|
-| `NEXT_PUBLIC_STELLAR_NETWORK_PASSPHRASE` | `Test SDF Network ; September 2015` for testnet |
-| `NEXT_PUBLIC_STELLAR_RPC_URL` | `https://soroban-testnet.stellar.org` |
-| `NEXT_PUBLIC_RELAY_URL` | URL of your deployed relay-backend |
-| `NEXT_PUBLIC_FACTORY_CONTRACT_ID` | Deployed factory contract address |
-| `NEXT_PUBLIC_POLICY_CONTRACT_ID` | Deployed policy contract address |
 
 ---
 
 ## Error Handling
 
+Contract simulation and auth errors map to typed `PolicyError` and `WalletError` classes:
+
 ```typescript
-import { PolicyError, WalletError } from '@rayos/wallet-sdk';
+import { PolicyError, WalletError, SdkError } from '@rayos/wallet-sdk';
 
 try {
-  await walletSdk.signAndSubmit(xdr, opts);
+  await walletSdk.transfer(params);
 } catch (err) {
-  if (err instanceof PolicyError) {
+  if (err instanceof PolicyError || err instanceof WalletError || err instanceof SdkError) {
     switch (err.code) {
       case 'SPEND_LIMIT_EXCEEDED':
-        alert('Daily spend limit reached. Try again tomorrow.');
+      case 'POLICY_CALL_FAILED':
+      case 'AUTH_REJECTED':
+        console.error('Blocked by spend limit or allow-list:', err.message);
         break;
-      case 'INVALID_SESSION':
-        // Session expired — prompt passkey again
+      case 'NOT_ALLOW_LISTED':
+        console.error('Target contract is not allow-listed.');
         break;
+      case 'TIMELOCK_NOT_EXPIRED':
+        console.error('Recovery timelock is still active.');
+        break;
+      default:
+        console.error(err.code, err.message);
     }
-  } else if (err instanceof WalletError) {
-    console.error('Wallet auth failed:', err.message);
   }
 }
 ```
 
 ---
 
-## Reference Implementation
+## Custom `PasskeyProvider` (React Native / Hardware Adapters)
 
-Look at the [`demo-app`](https://github.com/Rayos-Org/demo-app) for a complete, production-quality integration:
+Non-browser runtimes can inject a custom `PasskeyProvider`:
 
-- [`lib/sdk-client.ts`](https://github.com/Rayos-Org/demo-app/blob/main/lib/sdk-client.ts) — SDK initialization
-- [`components/CheckoutFlow.tsx`](https://github.com/Rayos-Org/demo-app/blob/main/components/CheckoutFlow.tsx) — Sign & submit in a React component
+```typescript
+const walletSdk = new WalletSdk({
+  ...config,
+  passkeyProvider: {
+    createCredential: async (options) => nativeCreateCredential(options),
+    getAssertion: async (options) => nativeGetAssertion(options),
+  },
+});
+```
+
+---
+
+## Environment Variables (Stellar Testnet v2.1)
+
+| Variable | Value (Testnet v2.1) |
+|---|---|
+| `NEXT_PUBLIC_STELLAR_NETWORK_PASSPHRASE` | `Test SDF Network ; September 2015` |
+| `NEXT_PUBLIC_SOROBAN_RPC_URL` | `https://soroban-testnet.stellar.org` |
+| `NEXT_PUBLIC_FACTORY_CONTRACT_ID` | `CCO7K4BCHDU2U2VBTHA3WWICUAWWO76SNJMFSVFT2GDRWOZ2RRIMATH7` |
+| `NEXT_PUBLIC_POLICY_CONTRACT_ID` | `CBF5XN5B6TZ4ZKWGOAZZMA3SZDE3BAY6Z35VZCMYG75XZ7DZ4XK36JYA` |

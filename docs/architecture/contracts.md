@@ -6,154 +6,104 @@ sidebar_label: "🔗 Smart Contracts"
 
 # Smart Contracts
 
-> The on-chain heart of Rayos — three Rust contracts running on Stellar Soroban.
+> The on-chain heart of Rayos — three Soroban contracts written in Rust.
 
 **Repository:** [`wallet-contracts`](https://github.com/Rayos-Org/wallet-contracts)
 
 ---
 
-## Why Three Contracts?
+## Contract Architecture (v2.1)
 
-A single "do everything" contract would be a nightmare to upgrade and test. Rayos separates concerns cleanly:
+Rayos separates identity, rules, and deployment into three Soroban contracts:
 
 ```
-Wallet   = Identity  (who is allowed to sign?)
-Policy   = Rules     (what are they allowed to do?)
-Factory  = Registry  (how are wallets created?)
-```
-
-Each contract has one job and does it well. This means:
-- You can **upgrade the policy** (add new rules) without touching the wallet
-- The wallet can **share a policy** with other wallets (team setups)
-- The factory is a **one-time deployer** — no ongoing privileges
-
----
-
-## Contract Map
-
-```mermaid
-graph TD
-    F["Factory Contract\nDeploy Wallets deterministically"]
-    W["Wallet Contract\nVerifies passkey signatures"]
-    P["Policy Contract\nEnforces all rules"]
-
-    F -->|"deploy + init()"| W
-    W -->|"check limits at auth time"| P
-    P -->|"recover_signer()"| W
-    HOST["Soroban Host"] -->|"__check_auth"| W
+FactoryContract  = Deterministic deployer (stores Wallet WASM hash + shared PolicyContract)
+WalletContract   = Smart account (`__check_auth` WebAuthn verification + policy delegation)
+PolicyContract   = Per-wallet isolated policy engine (spend limits, allow-lists, guardians, recovery)
 ```
 
 ---
 
-## The Wallet Contract
+## Deployed Testnet Contracts (v2.1)
 
-This is the core account contract. When Stellar needs to validate a transaction, it calls `__check_auth` on the wallet.
+| Contract / Artifact | Stellar Testnet Address / Hash |
+|---|---|
+| **FactoryContract** | `CCO7K4BCHDU2U2VBTHA3WWICUAWWO76SNJMFSVFT2GDRWOZ2RRIMATH7` |
+| **PolicyContract** | `CBF5XN5B6TZ4ZKWGOAZZMA3SZDE3BAY6Z35VZCMYG75XZ7DZ4XK36JYA` |
+| **Wallet WASM Hash** | `025cbeb61a58a412866c2b526f298c7a77bcac2a80347878badc3aa14aed7d93` |
 
-### What happens inside `__check_auth`?
+---
+
+## How Initialization & Policy Binding Work
+
+1. `FactoryContract::init(wasm_hash, policy)` locks the wallet WASM hash and optional bound `PolicyContract` address (guarded by `AlreadyInitialized`).
+2. `FactoryContract::deploy_wallet(salt, credential_id, public_key)` deploys a deterministic contract address and **atomically invokes** `WalletContract::init(credential_id, public_key, policy)` in the same deployment call.
+3. Because `policy` is bound on deploy, every user wallet immediately enforces on-chain spend limits and allow-lists without requiring a separate post-deploy configuration transaction.
+
+---
+
+## How `WalletContract::__check_auth` Works
+
+When Soroban validates any transaction signed by a Rayos smart wallet:
 
 ```mermaid
 flowchart TD
-    A["Soroban host calls __check_auth(payload, signature)"] --> B
-    B["Extract credential_id from signature"] --> C
-    C["Look up public_key in signers Map"] --> D
-    D{"Key found?"}
-    D -- No --> E["ContractError::InvalidSigner"]
-    D -- Yes --> F["secp256r1_verify(public_key, payload, sig)"]
-    F --> G{"Valid?"}
-    G -- No --> H["ContractError::InvalidSignature"]
-    G -- Yes --> I["Transaction approved"]
+    A["Soroban Host invokes __check_auth(payload, sig, auth_contexts)"] --> B
+    B["Validate signature map (credential_id, authenticator_data, client_data_json, sig)"] --> C
+    C["Check UP flag + webauthn.get type + challenge match"] --> D
+    D["Look up 65-byte SEC1 P-256 key & secp256r1_verify"] --> E
+    E{"PolicyContract bound?"}
+    E -- Yes --> F["For each AuthContext: check_allow_list + check_spend"]
+    E -- No --> G["Approved"]
+    F --> G
 ```
 
-**Plain English:** The wallet holds a list of passkeys. When a transaction arrives, it checks: *"Is this signature from a passkey we know? Is the math correct?"* If yes — approved. If no — rejected.
-
-### Key Design: Signers as a Map
-
-All registered passkeys are stored in a single `Map<credential_id → public_key>` in instance storage. This means:
-- O(1) lookup during auth — fast
-- All entries share a single TTL bump — simple
-- The full list is readable via `get_signers()` — transparent
+Specifically, `__check_auth`:
+- Validates P-256 public key format (`65` bytes, `0x04` uncompressed prefix) and WebAuthn client/authenticator fields
+- Allows direct self-management calls (wallet self-calls and calls targeting the bound `PolicyContract`) while auditing external contract invocations
+- Calls `PolicyContract::check_allow_list(wallet, target)` and `PolicyContract::check_spend(wallet, token, amount)` on token `transfer`, `approve` (non-zero), `transfer_from`, and `burn`
 
 ---
 
-## The Factory Contract
+## Per-Wallet Isolated Storage Layout
 
-The Factory deploys new wallet contracts. It uses **deterministic addressing** — meaning you can predict a wallet's Stellar address *before* deploying it, using only the factory address and a random salt.
+Every storage key in `PolicyContract` is scoped by the wallet `Address`, isolating state across all wallets sharing the deployed `PolicyContract`:
 
-```
-wallet_address = SHA-256(factory_contract_id + salt)
-```
-
-This is computed by the Soroban host — no randomness, no nonces, no registry needed.
-
----
-
-## The Policy Contract
-
-This is the rule engine. The wallet delegates all policy decisions to this contract. It's upgradeable independently — you can swap out the policy without touching the wallet.
-
-### What does the Policy enforce?
-
-| Feature | How It Works |
-|---|---|
-| **Spend Limits** | Rolling accumulator — tracks how much has been spent per token in a time window. Blocks transactions that exceed the cap. |
-| **Session Keys** | Temporary authorized keys with defined scopes and expiry times. Reduces passkey prompts for routine actions. |
-| **Allow Lists** | Whitelist of contract addresses the wallet is permitted to interact with. |
-| **Guardian Recovery** | N-of-M voting system for wallet recovery. Guardians approve proposals; a timelock enforces a waiting period. |
-
-### Guardian Recovery Flow
-
-```mermaid
-sequenceDiagram
-    participant OWNER as Wallet Owner
-    participant RELAY as relay-backend
-    participant G1 as Guardian 1
-    participant G2 as Guardian 2
-    participant POL as Policy Contract
-    participant WAL as Wallet Contract
-
-    OWNER->>RELAY: propose_recovery
-    RELAY->>POL: on-chain: propose_recovery()
-    RELAY-->>G1: Email with deep link
-    RELAY-->>G2: Email with deep link
-    G1->>POL: approve_recovery(proposal_id)
-    G2->>POL: approve_recovery(proposal_id)
-    Note over POL: Wait 48h timelock...
-    RELAY->>POL: execute_recovery()
-    POL->>WAL: recover_signer(new_credential_id, new_public_key)
-    WAL-->>OWNER: Access restored
-```
-
----
-
-## Storage Layout
-
-### Wallet — Instance Storage
+### `WalletContract` (Instance Storage)
 | Key | Type | Description |
 |---|---|---|
-| `Signers` | `Map<Bytes, Bytes>` | All `credential_id → public_key` pairs |
-| `PolicyAddress` | `Address` | The active policy contract |
+| `Signers` | `Map<Bytes, Bytes>` | `credential_id -> uncompressed SEC1 P-256 public key` |
+| `PolicyAddress` | `Address` | Active `PolicyContract` authorized to invoke `recover_signer` |
 
-### Policy — Persistent Storage
-| Key | Type | Description |
-|---|---|---|
-| `SpendLimit(token)` | `SpendLimit` | Rolling cap state per token |
-| `SessionKey(id)` | `SessionKey` | Session metadata + expiry |
-| `AllowList(address)` | `bool` | Per-contract allow/deny flag |
-| `Guardian(address)` | `bool` | Guardian membership |
-| `RecoveryProposal(id)` | `RecoveryProposal` | Full proposal state |
-
-> **TTL Management:** Soroban contracts expire if not used. Rayos bumps the TTL 30 days on every mutation so active wallets stay alive indefinitely.
+### `PolicyContract` (Persistent Storage)
+| Key | Description |
+|---|---|
+| `SpendLimit(wallet, token)` | Rolling cap (`amount`, `window_secs`, `current_accumulated`, `current_window_start`) |
+| `AllowListEnabled(wallet)` | Per-wallet enforcement toggle |
+| `AllowList(wallet, target)` | Per-wallet approved target contract flag |
+| `Guardian(wallet, guardian)` | Guardian membership (`max 10` guardians per wallet) |
+| `GuardianList(wallet)` | Enumerable guardian list returned by `get_guardians(wallet)` |
+| `RecoveryThreshold(wallet)` | Required guardian approvals (`1..guardian_count`) |
+| `RecoveryTimelock(wallet)` | Delay in seconds (`60..2_592_000`) |
+| `RecoveryProposal(wallet, id)` | Proposal state, votes (`Vec<Address>` verified against active guardians), and timelock |
+| `SessionKey(wallet, key)` | Scoped temporary session record with expiry |
 
 ---
 
-## Security Invariants
+## Guardian Recovery Invariants
 
-These properties are enforced by the contract code — not by policy or convention:
+- Every policy setter (`set_spend_limit`, `remove_spend_limit`, `set_allow_list_enabled`, `set_allow_list`, `add_guardian`, `remove_guardian`, `set_recovery_threshold`, `set_recovery_timelock`, `cancel_recovery`) calls **`wallet.require_auth()`**, so only the wallet's own passkey can mutate rules.
+- `check_spend` also calls `wallet.require_auth()`, blocking any third party from consuming a wallet's allowance.
+- `propose_recovery` and `approve_recovery` require `guardian.require_auth()` from an active guardian registered for that specific `wallet`.
+- `execute_recovery` validates both active guardian approval count (`>= threshold`) and elapsed timelock (`ledger.timestamp >= proposal.created_at + timelock`) before invoking `wallet.recover_signer`.
 
-| Invariant | How It's Enforced |
-|---|---|
-| You can't remove the last signer | `CannotRemoveLastSigner` guard |
-| Only the policy can trigger recovery | `policy_address.require_auth()` |
-| Only the wallet owner can change policy settings | `owner.require_auth()` in every setter |
-| Factory cannot control wallets after init | No stored reference back to factory |
-| Signed payloads can't be replayed | Host-provided `Hash<32>` type — only the host can produce it |
+---
+
+## Build & Verification
+
+```bash
+cargo fmt --all --check
+cargo wasm-build
+cargo clippy --all-targets -- -D warnings
+cargo test --workspace
+```

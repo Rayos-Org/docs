@@ -127,11 +127,16 @@ A **NestJS** API that acts as a helpful middleman. It has 5 jobs:
 A TypeScript npm package (`@rayos/wallet-sdk`) that every frontend app installs. It wraps all the complexity of passkeys, XDR signing, and relay calls into simple function calls:
 
 ```typescript
-// Create a new wallet
-const { address } = await walletSdk.createWallet(options);
+// Create a new wallet (register passkey + deploy via relay)
+const { address } = await walletSdk.createWallet(options, saltBytes);
 
-// Sign and submit a transaction
-const receipt = await walletSdk.signAndSubmit(xdr, opts);
+// Build, passkey-sign, and submit a Soroban transfer
+const receipt = await walletSdk.transfer({
+  walletAddress: address,
+  to,
+  amount: 10_000_000n,
+  credentialId,
+});
 ```
 
 Apps never touch WebAuthn or Soroban directly. The SDK is the single abstraction layer.
@@ -145,7 +150,7 @@ Three apps, all powered by the SDK:
 | App | Repo | Description |
 |---|---|---|
 | **Web Dashboard** | [`web-dashboard`](https://github.com/Rayos-Org/web-dashboard) | Full wallet management — balance, send, policies, guardians |
-| **Mobile App** | [`mobile-app`](https://github.com/Rayos-Org/mobile-app) | iOS + Android native experience with device biometrics |
+| **Mobile App** | [`mobile-app`](https://github.com/Rayos-Org/mobile-app) | iOS + Android native experience *(Experimental / Alpha — Frozen pending SDK v0.3.0 parity)* |
 | **Demo App** | [`demo-app`](https://github.com/Rayos-Org/demo-app) | A merchant checkout demo — gasless payments in USDC |
 
 ---
@@ -164,17 +169,17 @@ sequenceDiagram
     participant STELLAR as Stellar
 
     U->>APP: Tap "Send"
-    APP->>SDK: signAndSubmit(xdr)
+    APP->>SDK: transfer(params)
     SDK->>WA: Prompt biometric
     WA-->>U: Show Face ID / Touch ID
     U-->>WA: Scan fingerprint
-    WA-->>SDK: Passkey signature
+    WA-->>SDK: Passkey assertion (P-256 sig)
     SDK->>RELAY: Submit signed XDR
-    RELAY->>RELAY: Add fee-bump to pay gas
+    RELAY->>RELAY: Re-simulate & wrap in fee-bump
     RELAY->>STELLAR: Submit to network
     STELLAR-->>RELAY: Transaction hash
-    RELAY-->>SDK: hash and status
-    SDK-->>APP: SubmitResponse
+    RELAY-->>SDK: txHash and status
+    SDK-->>APP: SubmitTransactionResponse
     APP-->>U: Receipt
 ```
 
@@ -220,7 +225,7 @@ graph LR
 
 ## Further Reading
 
-- [Smart Contracts Deep Dive](./contracts)
-- [SDK Architecture](./sdk)
-- [Relay Backend Architecture](./backend)
-- [Apps Architecture](./apps)
+- [Smart Contracts Deep Dive](./contracts.md)
+- [SDK Architecture](./sdk.md)
+- [Relay Backend Architecture](./backend.md)
+- [Apps Architecture](./apps.md)

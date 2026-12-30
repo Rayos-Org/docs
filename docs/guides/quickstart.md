@@ -6,161 +6,116 @@ sidebar_label: "🚀 Quickstart"
 
 # Quickstart
 
-> Get the full Rayos stack running on your machine in under 10 minutes.
+> Get the Rayos stack running locally on Stellar Testnet in minutes.
 
 ---
 
 ## Prerequisites
 
-Before you start, make sure you have these installed:
-
 | Tool | Version | Install |
 |---|---|---|
-| **Node.js** | v20+ | [nodejs.org](https://nodejs.org/) |
-| **pnpm** | v9.x | `npm install -g pnpm@9` |
-| **Rust** | Latest stable | [rustup.rs](https://rustup.rs/) |
-| **Docker** | Latest | [docker.com](https://www.docker.com/) |
-| **Git** | Latest | [git-scm.com](https://git-scm.com/) |
+| **Node.js** | `>= 22.13` (LTS `24.x` used in CI) | [nodejs.org](https://nodejs.org/) |
+| **pnpm** | `11.x` (`packageManager` field) | `corepack enable` |
+| **Rust** | Latest stable + `wasm32v1-none` | [rustup.rs](https://rustup.rs/) |
+| **Docker** | Latest (Postgres + Redis for relay) | [docker.com](https://www.docker.com/) |
 
 ---
 
-## Step 1 — Clone All Repos
+## Step 1 — Start the Relay Backend
 
 ```bash
-mkdir rayos && cd rayos
-git clone https://github.com/Rayos-Org/wallet-contracts.git
-git clone https://github.com/Rayos-Org/wallet-sdk.git
 git clone https://github.com/Rayos-Org/relay-backend.git
-git clone https://github.com/Rayos-Org/web-dashboard.git
-```
-
-> You don't need all repos at once. If you're only contributing to one part, just clone that repo.
-
----
-
-## Step 2 — Start the Relay Backend
-
-The relay backend is the first service to start — everything else depends on it.
-
-```bash
 cd relay-backend
 pnpm install
 cp .env.example .env
 
 # Start PostgreSQL + Redis
-docker-compose up -d
+docker compose up -d
 
 # Push database schema
 pnpm db:push
 
-# Start dev server
+# Start API server (http://localhost:3001/api)
 pnpm start:dev
 ```
 
-✅ Relay is running at `http://localhost:3000`  
-📖 Swagger API docs at `http://localhost:3000/api/docs`
+- Health check: `GET http://localhost:3001/api/health`
+- Swagger UI: `http://localhost:3001/api/docs`
 
 ---
 
-## Step 3 — Start the Web Dashboard
+## Step 2 — Start the Web Dashboard
 
 ```bash
+git clone https://github.com/Rayos-Org/web-dashboard.git
 cd web-dashboard
 pnpm install
 cp .env.local.example .env.local
 ```
 
-Open `.env.local` and set:
+Configure `.env.local` (or `.env`) with v2.1 Stellar Testnet contracts:
+
 ```env
-NEXT_PUBLIC_RELAY_URL=http://localhost:3000
-NEXT_PUBLIC_STELLAR_RPC_URL=https://soroban-testnet.stellar.org
-JWT_SECRET=any-random-secret-for-local-dev
+NEXT_PUBLIC_RELAY_BACKEND_URL=http://localhost:3001/api
+NEXT_PUBLIC_WEBAUTHN_RP_ID=localhost
+NEXT_PUBLIC_FACTORY_CONTRACT_ID=CCO7K4BCHDU2U2VBTHA3WWICUAWWO76SNJMFSVFT2GDRWOZ2RRIMATH7
+NEXT_PUBLIC_POLICY_CONTRACT_ID=CBF5XN5B6TZ4ZKWGOAZZMA3SZDE3BAY6Z35VZCMYG75XZ7DZ4XK36JYA
+NEXT_PUBLIC_SOROBAN_RPC_URL=https://soroban-testnet.stellar.org
+NEXT_PUBLIC_STELLAR_NETWORK_PASSPHRASE="Test SDF Network ; September 2015"
+SESSION_SECRET=replace-with-a-random-secret-at-least-32-chars
 ```
 
-Then:
+Then start the dashboard:
+
 ```bash
 pnpm dev
+# -> http://localhost:3000
 ```
 
-✅ Web dashboard is running at `http://localhost:3001`
+> Or try the hosted testnet deployment directly at **[rayos-web.vercel.app](https://rayos-web.vercel.app/)**.
 
 ---
 
-## Step 4 — Create Your First Wallet
+## Step 3 — Create, Fund & Enforce Policies
 
-1. Open `http://localhost:3001` in your browser
-2. Click **"Create Wallet"**
-3. Follow the 3-step flow:
-   - Enter a display name
-   - Your browser will prompt you to create a **passkey** (Face ID / Touch ID / PIN)
-   - The wallet contract is deployed on Stellar Testnet
-4. You're in! You'll see your balance dashboard.
-
-> **Note:** On first run, your wallet will have 0 XLM. The relay backend uses [Friendbot](https://laboratory.stellar.org/#?network=test) to fund testnet accounts. Look for the Friendbot button in the UI.
+1. Open `/create` and register a passkey — `FactoryContract` deploys your wallet bound to `PolicyContract`.
+2. On `/wallet`, click **Get testnet XLM** to fund your contract from the relay sponsor account.
+3. On `/policies`, set a **Spend Limit** (e.g. `3 XLM`) or configure a **Contract Allow-List**.
+4. Send XLM under the cap (`QuickSend` succeeds on-chain), then try sending above the cap (`__check_auth` rejects the transaction on-chain and shows a policy error alert).
+5. On `/guardians`, register guardian addresses (`G...` or `C...`), configure recovery threshold and timelock, and test recovery flows at `/recover`.
 
 ---
 
-## Step 5 — Make Your First Transaction
-
-1. From the dashboard, click **"Send"**
-2. Enter a recipient address (you can use any valid Stellar testnet address)
-3. Enter an amount in XLM
-4. Click **"Send"** — your device will prompt for biometric confirmation
-5. Watch the transaction appear in your activity feed!
-
----
-
-## Running the Demo App
-
-Want to see the checkout demo?
+## Running the Demo Checkout App
 
 ```bash
+git clone https://github.com/Rayos-Org/demo-app.git
 cd demo-app
-npm install
+npm ci
 cp .env.example .env.local
 npm run dev
+# -> http://localhost:3000
 ```
 
-Open `http://localhost:3002` and try buying something from the mock catalog.
+Choose any product at `/shop` and use **Create & Fund Testnet Passkey Wallet** directly inside `/checkout/[itemId]` if you don't already have a wallet passkey on your device.
 
 ---
 
-## Running Tests
-
-Each repo has its own test commands:
+## Running Test Suites
 
 ```bash
-# Web Dashboard
-cd web-dashboard && pnpm test && pnpm e2e
-
-# Relay Backend
-cd relay-backend && pnpm run test:e2e
+# Wallet Contracts (Rust / Soroban)
+cd wallet-contracts && cargo wasm-build && cargo clippy --all-targets -- -D warnings && cargo test --workspace
 
 # Wallet SDK
-cd wallet-sdk && pnpm test
+cd wallet-sdk && pnpm tsc --noEmit && pnpm lint && pnpm test && pnpm build
 
-# Wallet Contracts (Rust)
-cd wallet-contracts && cargo test
+# Relay Backend
+cd relay-backend && pnpm build && pnpm lint && pnpm test && pnpm run test:e2e
+
+# Web Dashboard
+cd web-dashboard && pnpm tsc --noEmit && pnpm lint && pnpm test --run && pnpm build && pnpm test:e2e --project=chromium
+
+# Demo App
+cd demo-app && npx tsc --noEmit && npm run lint && npm run build && npx playwright test --project=chromium
 ```
-
----
-
-## Troubleshooting
-
-**`Cannot connect to Redis`** — Make sure Docker is running: `docker ps`
-
-**`Database connection refused`** — Check that the Postgres container is up: `docker-compose ps`
-
-**Passkey prompt doesn't appear** — Your browser must support WebAuthn. Use Chrome, Edge, Firefox, or Safari (latest versions). Localhost is always allowed.
-
-**`pnpm: command not found`** — Run `npm install -g pnpm@9` first.
-
-**Wallet stuck at "deploying"** — The Stellar testnet can be slow. Wait 10–15 seconds and refresh.
-
----
-
-## What's Next?
-
-- [Integrating the SDK](./integrating-the-sdk) — Add Rayos to your own app
-- [Recovery Flow](./recovery-flow) — Set up and test guardian recovery
-- [Architecture Overview](../architecture/overview) — Go deeper on how it all works
